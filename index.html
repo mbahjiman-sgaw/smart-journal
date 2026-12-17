@@ -99,14 +99,14 @@
         </div>
       </div>
 
-      <!-- Plans Card -->
+      <!-- Plans Card (Today Only) -->
       <div class="card">
         <div class="space-between" style="margin-bottom: 8px;">
           <h2 id="plans-title" style="margin: 0;">Today's Plans</h2>
         </div>
         <div id="plans-list"></div>
         <div class="row" style="margin-top: 10px;">
-          <input id="new-plan-input" placeholder="Add a day-to-day plan..." />
+          <input id="new-plan-input" placeholder="Add a plan for today..." />
           <select id="new-plan-journal" style="width: auto;">
             <option value="training">Training</option>
             <option value="mental">Mental</option>
@@ -142,26 +142,91 @@
       appId: "1:520365906865:web:e8d8097173a9ac76e33b90"
     };
 
-
     const app = initializeApp(firebaseConfig);
     const auth = getAuth(app);
     const db = getFirestore(app);
 
-    const todayStr = new Date().toISOString().slice(0, 10);
-    document.getElementById("today-label").textContent = new Date().toLocaleDateString(undefined, {
+    const now = new Date();
+    const todayStr = formatLocalDate(now);
+    document.getElementById("today-label").textContent = now.toLocaleDateString(undefined, {
       weekday: "long", year: "numeric", month: "long", day: "numeric"
     });
+
+    function formatLocalDate(d) {
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, "0");
+      const day = String(d.getDate()).padStart(2, "0");
+      return `${y}-${m}-${day}`;
+    }
+
+    // Dynamic Hang Snatch (Pos 2) sets x reps by date
+    function getHangSnatchPrescription(dateObj) {
+      const iso = formatLocalDate(dateObj);
+      const year = dateObj.getFullYear();
+      if (iso >= `${year}-11-30` && iso <= `${year}-12-11`) return "5 × 3";
+      if (iso >= `${year}-12-12` && iso <= `${year}-12-25`) return "6 × 2";
+      if (iso >= `${year}-12-26` && iso <= `${year}-12-31`) return "4 × 3";
+      return "4 × 3";
+    }
+
+    function buildWeeklySchedule(dateObj) {
+      const hangSnatchReps = getHangSnatchPrescription(dateObj);
+      return {
+        1: [ // Monday (Gym)
+          { text: `Hang Snatch (Pos 2): ${hangSnatchReps}`, journal: "training" },
+          { text: "Hang Snatch Pull (Pos 2): 3 × 3", journal: "training" }
+        ],
+        2: [ // Tuesday (Gym)
+          { text: `Hang Snatch (Pos 2): ${hangSnatchReps} (wrist wrap on)`, journal: "training" },
+          { text: "High Hang Power Snatch (Pos 1): 3 × 3", journal: "training" },
+          { text: "Incline Chest Press Machine: 4 × 8–12", journal: "training" },
+          { text: "Leg Press: 3–4 × 6–8", journal: "training" },
+          { text: "Leg Extension: 3 × 10–12", journal: "training" },
+          { text: "1-Arm Neutral DB Overhead Press: 3 × 8–10/arm", journal: "training" },
+          { text: "Overhead Cable Tricep Ext (Rope): 3 × 10–12", journal: "training" },
+          { text: "Cardio 1: 20–25 min incline walk / easy bike + 2 min pec stretch", journal: "training" }
+        ],
+        3: [ // Wednesday
+          { text: "Rest Day — Recover", journal: "training" }
+        ],
+        4: [ // Thursday (Home)
+          { text: `Hang Snatch (Pos 2): ${hangSnatchReps}`, journal: "training" },
+          { text: "Hang Snatch Pull (Pos 2): 3 × 3", journal: "training" },
+          { text: "Barbell RDL (2s pause at knee): 3–4 × 5–6 (straps)", journal: "training" },
+          { text: "Snatch-Grip High Pull: 3–4 × 3–5", journal: "training" },
+          { text: "Barbell Bent-Over / Pendlay Row: 3 × 8–10 (straps)", journal: "training" },
+          { text: "Barbell Ab Rollout / Weighted Plank: 3 × 8–12 (or 30–45s)", journal: "training" }
+        ],
+        5: [ // Friday (Gym)
+          { text: `Hang Snatch (Pos 2): ${hangSnatchReps}`, journal: "training" },
+          { text: "High Hang Power Snatch (Pos 1): 3 × 3", journal: "training" }
+        ],
+        6: [ // Saturday (Gym)
+          { text: "Pec-Deck Fly / Flat Chest Machine: 4 × 10–15", journal: "training" },
+          { text: "DB Goblet Squat (3s bottom pause): 3 × 8–10", journal: "training" },
+          { text: "Snatch/Wide-Grip Lat Pulldown: 3–4 × 8–10", journal: "training" },
+          { text: "Chest-Supported Row: 3–4 × 8–10", journal: "training" },
+          { text: "Lying or Seated Leg Curl: 3 × 10–12", journal: "training" },
+          { text: "Reverse Pec-Deck: 3 × 12–15", journal: "training" },
+          { text: "Cardio 2: 20–25 min incline walk / easy bike + 2 min pec stretch", journal: "training" }
+        ],
+        0: [ // Sunday
+          { text: "Rest Day — Recover", journal: "training" }
+        ]
+      };
+    }
 
     let currentUser = null;
     let currentTab = "inbox";
     let entries = [];
     let plans = [];
 
-    // Simple keyword-based auto-router
+    // Keyword-based auto-router
     const TRAINING_WORDS = [
       "gym", "lift", "lifting", "snatch", "clean", "jerk", "squat", "barbell", "weight",
       "heavy", "light", "sore", "muscle", "workout", "training", "session", "reps", "sets",
-      "fatigue", "energy", "bike", "cardio", "stretch", "mobility", "pull"
+      "fatigue", "energy", "bike", "cardio", "stretch", "mobility", "pull", "wrist", "row",
+      "rdl", "press", "pec", "curl", "extension", "plank", "rollout"
     ];
     const MENTAL_WORDS = [
       "anxious", "anxiety", "stress", "stressed", "overwhelmed", "sad", "depressed", "lonely",
@@ -171,202 +236,4 @@
 
     function classifySentence(sentence) {
       const lower = sentence.toLowerCase();
-      let tScore = 0, mScore = 0;
-      TRAINING_WORDS.forEach(w => { if (lower.includes(w)) tScore++; });
-      MENTAL_WORDS.forEach(w => { if (lower.includes(w)) mScore++; });
-      if (tScore > 0 && tScore >= mScore) return "training";
-      if (mScore > 0) return "mental";
-      return "general";
-    }
-
-    function splitIntoSentences(text) {
-      return text
-        .split(/(?<=[.!?\n])\s+/)
-        .map(s => s.trim())
-        .filter(Boolean);
-    }
-
-    // Auth UI
-    document.getElementById("login-btn").addEventListener("click", async () => {
-      const email = document.getElementById("email").value.trim();
-      const password = document.getElementById("password").value;
-      const errEl = document.getElementById("login-error");
-      errEl.textContent = "";
-      try {
-        await signInWithEmailAndPassword(auth, email, password);
-      } catch (e) {
-        errEl.textContent = "Login failed: " + e.message;
-      }
-    });
-
-    document.getElementById("logout-btn").addEventListener("click", () => signOut(auth));
-
-    onAuthStateChanged(auth, async (user) => {
-      currentUser = user;
-      document.getElementById("login-view").classList.toggle("hidden", !!user);
-      document.getElementById("app-view").classList.toggle("hidden", !user);
-      if (user) {
-        await loadAllData();
-      }
-    });
-
-    async function loadAllData() {
-      const entryRef = collection(db, "users", currentUser.uid, "entries");
-      const entrySnap = await getDocs(query(entryRef, orderBy("createdAt", "desc")));
-      entries = entrySnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-      const planRef = collection(db, "users", currentUser.uid, "plans");
-      const planSnap = await getDocs(query(planRef, orderBy("createdAt", "desc")));
-      plans = planSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-
-      render();
-    }
-
-    // Save & auto-sort entry
-    document.getElementById("save-entry-btn").addEventListener("click", async () => {
-      const input = document.getElementById("entry-input");
-      const raw = input.value.trim();
-      if (!raw) return;
-
-      const sentences = splitIntoSentences(raw);
-      const entryRef = collection(db, "users", currentUser.uid, "entries");
-
-      for (const sentence of sentences) {
-        const journal = classifySentence(sentence);
-        await addDoc(entryRef, {
-          text: sentence,
-          journal,
-          date: todayStr,
-          createdAt: Date.now()
-        });
-      }
-
-      input.value = "";
-      await loadAllData();
-    });
-
-    // Add plan item
-    document.getElementById("add-plan-btn").addEventListener("click", async () => {
-      const input = document.getElementById("new-plan-input");
-      const journal = document.getElementById("new-plan-journal").value;
-      const text = input.value.trim();
-      if (!text) return;
-
-      const planRef = collection(db, "users", currentUser.uid, "plans");
-      await addDoc(planRef, {
-        text,
-        journal,
-        done: false,
-        date: todayStr,
-        createdAt: Date.now()
-      });
-
-      input.value = "";
-      await loadAllData();
-    });
-
-    // Tabs
-    document.querySelectorAll(".tab").forEach(btn => {
-      btn.addEventListener("click", () => {
-        currentTab = btn.dataset.tab;
-        document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === btn));
-        document.getElementById("composer-card").classList.toggle("hidden", currentTab !== "inbox");
-        if (currentTab !== "inbox") {
-          document.getElementById("new-plan-journal").value = currentTab;
-        }
-        render();
-      });
-    });
-
-    function cycleJournal(current) {
-      if (current === "training") return "mental";
-      if (current === "mental") return "general";
-      return "training";
-    }
-
-    function render() {
-      const plansTitle = currentTab === "inbox" ? "Today's Plans (All)" : `${capitalize(currentTab)} Plans`;
-      const entriesTitle = currentTab === "inbox" ? "Recent Entries (All)" : `${capitalize(currentTab)} Journal`;
-      document.getElementById("plans-title").textContent = plansTitle;
-      document.getElementById("entries-title").textContent = entriesTitle;
-
-      const filteredPlans = currentTab === "inbox" ? plans : plans.filter(p => p.journal === currentTab);
-      const plansList = document.getElementById("plans-list");
-      plansList.innerHTML = filteredPlans.length ? "" : `<p class="muted">No plans yet.</p>`;
-      filteredPlans.forEach(p => {
-        const div = document.createElement("div");
-        div.className = "plan-item" + (p.done ? " done" : "");
-        const cb = document.createElement("input");
-        cb.type = "checkbox";
-        cb.checked = !!p.done;
-        cb.style.width = "auto";
-        cb.addEventListener("change", async () => {
-          await updateDoc(doc(db, "users", currentUser.uid, "plans", p.id), { done: cb.checked });
-          await loadAllData();
-        });
-
-        const span = document.createElement("span");
-        span.style.flex = "1";
-        span.textContent = p.text;
-
-        const pill = document.createElement("span");
-        pill.className = `pill ${p.journal}`;
-        pill.textContent = capitalize(p.journal);
-
-        div.append(cb, span, pill);
-        plansList.appendChild(div);
-      });
-
-      const filteredEntries = currentTab === "inbox" ? entries : entries.filter(e => e.journal === currentTab);
-      const entriesList = document.getElementById("entries-list");
-      entriesList.innerHTML = filteredEntries.length ? "" : `<p class="muted">No entries yet.</p>`;
-      filteredEntries.forEach(e => {
-        const div = document.createElement("div");
-        div.className = "entry";
-
-        const meta = document.createElement("div");
-        meta.className = "space-between";
-        meta.style.marginBottom = "4px";
-
-        const left = document.createElement("div");
-        const pill = document.createElement("button");
-        pill.className = `pill ${e.journal}`;
-        pill.title = "Tap to re-route to another journal";
-        pill.textContent = capitalize(e.journal);
-        pill.addEventListener("click", async () => {
-          const next = cycleJournal(e.journal);
-          await updateDoc(doc(db, "users", currentUser.uid, "entries", e.id), { journal: next });
-          await loadAllData();
-        });
-
-        const dateSpan = document.createElement("span");
-        dateSpan.className = "muted";
-        dateSpan.style.fontSize = "0.8rem";
-        dateSpan.textContent = e.date;
-        left.append(pill, dateSpan);
-
-        const delBtn = document.createElement("button");
-        delBtn.className = "secondary small";
-        delBtn.textContent = "Delete";
-        delBtn.style.padding = "2px 8px";
-        delBtn.addEventListener("click", async () => {
-          await deleteDoc(doc(db, "users", currentUser.uid, "entries", e.id));
-          await loadAllData();
-        });
-
-        meta.append(left, delBtn);
-
-        const text = document.createElement("div");
-        text.textContent = e.text;
-
-        div.append(meta, text);
-        entriesList.appendChild(div);
-      });
-    }
-
-    function capitalize(s) {
-      return s.charAt(0).toUpperCase() + s.slice(1);
-    }
-  </script>
-</body>
-</html>
+      let tScore = 0
